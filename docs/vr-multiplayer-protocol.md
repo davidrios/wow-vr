@@ -8,8 +8,10 @@ Players on stock 3.3.5a clients are unaffected: they never receive any of it, an
 character as before. See `decisions/0016-vr-multiplayer.md` for why it's done this way.
 
 This document is the contract between the server work (in AzerothCore) and the client work (in
-this repo, done: `src/WowVR.Net/VrPoses.cs`, `RealmSession.Vr.cs`, and `godot/scripts/World/VrMultiplayer.cs`). Byte order is little-endian throughout, as in the rest of the protocol, except the
-packet header's size, as usual.
+this repo, done: `src/WowVR.Net/VrPoses.cs` and `RealmSession.Vr.cs`, and
+`godot/scripts/World/VrMultiplayer.cs` and `VrPoseSpace.cs`). The server module isn't in this repo. Byte order
+is little-endian throughout, as in the rest of the protocol, except the packet header's size, as
+usual.
 
 ## 1. Server parts
 
@@ -90,8 +92,10 @@ WOWVR\t1
 
 that is, the prefix `WOWVR`, a tab, and the highest protocol version the server speaks, in decimal.
 Stock clients hand addon messages to addons, so with none listening nothing shows. A client that
-sees it may go on to 2.2. One that doesn't, within 10 seconds of entering the world, treats the
-server as stock and sends none of this.
+sees it goes on to 2.2; until it does, it sends none of this, however long that takes. It takes the
+first announcement after each login and ignores repeats, and one whose version isn't a number of at
+least 1. A map change isn't a login: the negotiation carries over. WowVR logs it when no
+announcement has come 15 seconds into a world, but still takes a late one.
 
 ### 2.2 `CMSG_WOWVR_HELLO` (0x521)
 
@@ -100,6 +104,7 @@ server as stock and sends none of this.
 | `version`      | uint16 | The protocol version the client wants: the lower of its own and the announced one. 1 here. |
 | `capabilities` | uint32 | Bit 0: it sends poses (it's a VR player, or may become one). Bit 1: it wants other players' poses. Other bits 0. |
 
+WowVR always asks for both bits, on desktop too, since the player may put a headset on later.
 The server stores both and answers. A second hello in a session replaces the first.
 
 ### 2.3 `SMSG_WOWVR_HELLO` (0x522)
@@ -111,6 +116,10 @@ The server stores both and answers. A second hello in a session replaces the fir
 | `sendRate`       | uint16 | `WowVR.SendRate`: how many poses a second the client need send. |
 | `maxReceiveRate` | uint16 | `WowVR.MaxReceiveRate`. |
 | `poseTimeoutMs`  | uint16 | `WowVR.PoseTimeoutMs`. |
+
+WowVR doesn't check the reply's `version` or `capabilities`: once any reply comes, it sends poses
+and states and reads what arrives. It uses `sendRate` for its own sending and for drawing others,
+and `poseTimeoutMs` for the timeout in 4.
 
 Right after it, for a client with bit 1, the server sends what's known of every VR player it can
 already see: their `SMSG_WOWVR_STATE`, then their last `SMSG_WOWVR_POSE` if it's newer than the
@@ -127,13 +136,14 @@ own axes. Distances are in yards **at the character's own size**: a VR client dr
 to the player's real height, so it divides by that scale before sending, and observers draw the
 character at its normal size.
 
-- **Positions** are 3 `int16`s, `x, y, z`, in thousandths of a yard (±32.767 yards).
+- **Positions** are 3 `int16`s, `x, y, z`, in thousandths of a yard (±32.767 yards). A sender
+  clamps to that range; `-32768` isn't used.
 - **Rotations** are a unit quaternion `(x, y, z, w)` in the character's space, packed in a `uint32`
   as "smallest three": the index of the component with the largest magnitude in bits 30-31
   (0 = x, 1 = y, 2 = z, 3 = w), with the quaternion negated first if that component is negative;
   then the other three in order, each mapped from [-1/√2, 1/√2] to an integer
-  `round(c * √2 * 511) + 512` in 0-1023, in bits 20-29, 10-19 and 0-9. The receiver rebuilds the
-  largest as `sqrt(1 - a² - b² - c²)`.
+  `round(c * √2 * 511) + 512` in 1-1023, in bits 20-29, 10-19 and 0-9. The receiver rebuilds the
+  largest as `sqrt(1 - a² - b² - c²)` (0 if that's negative), and normalizes the result.
 - **The head's** position is the point between the eyes; its identity rotation looks along `+X`
   with the top of the head toward `+Z`.
 - **A hand's** position is the wrist joint. Its identity rotation has the fingers (wrist to middle
@@ -160,7 +170,7 @@ A fixed header, then the parts its `parts` bits say are there, in this order.
 
 | Field     | Type   | Meaning |
 |-----------|--------|---------|
-| `sequence`| uint16 | Counts up by one each pose, wrapping. The receiver drops one older than the last it drew. |
+| `sequence`| uint16 | Counts up by one each pose, wrapping. The receiver drops one not newer than the last it kept, compared as a signed 16-bit difference, unless that sender has been quiet a second or more (it may have started again). |
 | `time`    | uint16 | The sender's clock, in milliseconds, wrapping, for spacing poses out when they arrive in bursts. |
 | `state`   | uint8  | Bit 0: in VR. Bit 1: seated (the body shouldn't stand up to the head). Bit 2: the left hand is tracked. Bit 3: the right hand is tracked. Bit 4: pointing (the pointer part says where). Bits 5-7: 0. |
 | `parts`   | uint16 | Which parts follow. Bit 15 is refused. |
@@ -173,7 +183,7 @@ A fixed header, then the parts its `parts` bits say are there, in this order.
 | 3   | Right hand| 10    | Position (6), rotation (4). |
 | 4   | Triggers  | 4     | `uint8` left grip, left trigger, right grip, right trigger, 0 open to 255 closed. |
 | 5   | Fingers   | 10    | `uint8` curl of each finger, left hand then right, thumb to little finger, 0 straight to 255 curled: for hand tracking and controllers that sense fingers. |
-| 6   | Pointer   | 3     | `uint8` hand (0 left, 1 right). `uint16` length of the ray in hundredths of a yard, 0 for unending. Drawn from that hand along its `+X`. |
+| 6   | Pointer   | 3     | `uint8` hand (0 left, 1 right). `uint16` length of the ray in hundredths of a yard, clamped to 0-65535, 0 for unending. Drawn from that hand along its `+X`. |
 | 7   | Hips      | 10    | Position (6), rotation (4). |
 | 8   | Chest     | 10    | Position (6), rotation (4). |
 | 9   | Left foot | 10    | Position (6), rotation (4). |
@@ -185,8 +195,15 @@ A fixed header, then the parts its `parts` bits say are there, in this order.
 
 The header is 7 bytes, and the largest pose is 7 + 117 = 124 bytes. A client sends the full body
 parts it has trackers for. While the player walks with the stick rather than their own feet, it
-leaves out the feet and knees, so observers draw the character's walk. A client sends one at `sendRate`, and may send fewer while
-nothing moves, at least one a second while in VR, so observers' timeouts don't run out.
+leaves out the feet and knees, so observers draw the character's walk. A receiver drops a pose whose length doesn't match
+its `parts`, or that has bit 15.
+
+A client sends one at `sendRate`, and may send fewer while nothing moves, at least one a second
+while in VR, so observers' timeouts don't run out. WowVR sends one every interval.
+
+What WowVR sends today: state bits 0, 2 and 3, always; the body part, with its `yaw` always 0; the
+head, both hands and the triggers. It doesn't send full body joints, fingers or the pointer, nor set bits 1
+and 4, and it ignores them, and the body's `yaw`, when drawing others.
 
 ### 3.3 Checks on arrival
 
@@ -217,7 +234,9 @@ each observer receives however a client sends.
 
 The client's state changes are also in every pose, but a pose stops coming when the player leaves
 VR, and observers would otherwise wait for the timeout. So the client sends a state when it
-changes, and always on leaving VR:
+changes, and always on leaving VR. WowVR sends one only when it stops sending poses, with all bits
+clear: when the character dies or has no body to pose, and when it leaves a world (a map change
+included; poses start again in the new one).
 
 | Field   | Type  | Meaning |
 |---------|-------|---------|
@@ -233,17 +252,22 @@ once the player is in the new map.
 
 - **Sending:** a VR client sends a pose at `sendRate` from the frame's head, wrists, triggers and
   lean, and the joints of any full body trackers, in the character's space at its own size, with
-  `sequence` counting up. A desktop client sends none, but asks for bit 1 to see VR players.
+  `sequence` counting up. A desktop client sends none, but still asks for bit 1 (WowVR asks for
+  both, 2.2) to see VR players.
 - **Full body trackers** come through OpenXR as SteamVR's tracker roles
   (`/user/vive_tracker_htcx/role/waist`, `chest`, `left_foot`, `right_foot`, `left_knee`,
   `right_knee`, `left_elbow`, `right_elbow`), which is how SlimeVR's virtual trackers and Vive
-  trackers both arrive. The hips drive the body instead of being guessed from the head, the feet
-  are the legs' targets, and knees and elbows say which way they bend.
-- **Drawing:** an observer keeps the last two poses per player and draws between them, about one
-  send interval behind, so poses arriving unevenly still move smoothly. It solves the body as for
-  its own player, from the head, hands, lean and whatever joints came, at the character's normal size. Untracked hands
-  fall back to the character's animation. Without a pose for `poseTimeoutMs`, or with state bit 0
-  clear, the character goes back to its normal animation, blended over a moment.
+  trackers both arrive. The hips drive the body instead of being guessed from the
+  head, the feet are the legs' targets, and knees and elbows say which way they bend.
+- **Drawing:** an observer keeps the last two poses per player and draws between them, one send
+  interval behind, so poses arriving unevenly still move smoothly. A full body joint the newer pose
+  leaves out is dropped at once, not faded. It solves the body as for its own player, from the head,
+  hands, lean and whatever joints came, at the character's normal size, and moves the character to
+  where the body part says it stands. A pose without a head isn't drawn. An untracked hand (state
+  bit 2 or 3 clear, or its part missing) hangs at rest beside the body. Whatever a pose says, the
+  observer keeps every position within 3 yards of the character across, and from 1 yard below its
+  feet to 4 above. Without a pose for `poseTimeoutMs`, or with state bit 0 clear, the character goes
+  back to its normal animation at once. A player quiet for ten timeouts is forgotten.
 - **Stock servers:** without the announcement, nothing of this is sent, and nothing changes.
 
 ## 5. Bandwidth

@@ -11,7 +11,9 @@ git submodule update --init third_party/godot
 scripts/build-godot.sh
 ```
 
-That prepares the tree, builds the .NET editor with symbols into `third_party/godot/bin`, and builds the editor's C# glue and assemblies. `scripts/build-godot.sh template_release template_debug` builds export templates. It needs Python with SCons (`pip install scons`) and Visual Studio's C++ tools on Windows. The first build takes a while, and later ones only rebuild what the patches touch.
+That prepares the tree, builds the .NET editor with symbols into `third_party/godot/bin`, and builds the editor's C# glue and assemblies. `scripts/build-godot.sh template_release template_debug` builds export templates instead. It builds for Windows, Linux or macOS, whichever it runs on, without AccessKit (and without Direct3D 12 on Windows), which need extra SDKs. It needs Python with SCons (`pip install scons`) and Visual Studio's C++ tools on Windows. The first build takes a while, and later ones only rebuild what the patches touch.
+
+`GODOT_DEBUG_SYMBOLS=no` leaves the symbols out. `GODOT_CACHE=<folder>` keeps every compiled object there (SCons' `cache_path`), so even a fresh tree only compiles what changed, and `GODOT_CACHE_LIMIT` caps it in GiB.
 
 ## How prepare builds the tree
 
@@ -44,7 +46,7 @@ Measured with `--bench` in Stormwind at 1280x720, all 60 creatures animated at f
 | 001 | `Skeleton3D` updates dirty bones in one pass over the nested set, not one per root bone. | The loop in `_force_update_all_bone_transforms` runs once upstream. |
 | 002 | `Skeleton3D` keeps poses without overrides only once a global pose override is used: a transform multiply per bone less. | Upstream stops computing `pose_global_no_override` unconditionally. |
 | 003 | `Skeleton3D` keeps its pose backup buffers between updates. | godotengine/godot#113441 ("Optimize Skeleton3D") or an equivalent is in. |
-| 004 | Modifiers that can't change anything are skipped, including the compatibility `PhysicalBoneSimulator3D` every skeleton has, which is active by default: skeletons with no other modifier no longer back up, restore and re-walk their bones at each update. Adds `SkeletonModifier3D::can_modify()`, which isn't bound. | Upstream skips idle modifiers, or stops making the compatibility simulator active. |
+| 004 | Modifiers that can't change anything are skipped, including the compatibility `PhysicalBoneSimulator3D` every skeleton has, which is active by default: skeletons with no other modifier no longer back up, restore and re-walk their bones at each update. Adds `SkeletonModifier3D::can_modify()`, which isn't bound. The idle simulator no longer emits `modification_processed`. | Upstream skips idle modifiers, or stops making the compatibility simulator active. |
 | 005 | `PhysicalBoneSimulator3D` copies the skeleton's poses when they're read, rather than at every pose update. | Upstream does the same, or drops the copy. |
 | 006 | `Animation::interpolate_via_rest()` skips the slerp at full weight. | Upstream has the fast path. |
 | 007 | `Animation::_find()` searches with plain comparisons and checks for an approximate match once. | Upstream rewrites `_find`. |

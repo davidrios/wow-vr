@@ -1,6 +1,8 @@
 # wow VR
 
-A multiplayer world viewer for the 3.3.5a World of Warcraft client, playable in VR or on desktop, built with Godot 4 (.NET). It contains no game assets: it reads them at runtime from your own client. See [PLAN.md](PLAN.md).
+A World of Warcraft 3.3.5a client for VR and desktop, built with Godot 4 (.NET). It plays on an AzerothCore server: log in, make or pick a character, and play in its body, with the server's creatures, NPCs, quests, loot, combat, spells and other players. VR players on a server with `mod-wowvr` see each other's tracked bodies. Without a server it explores the world offline.
+
+It contains no game assets: it reads them at runtime from your own client. [PLAN.md](PLAN.md) has the goals, architecture and milestones, and `docs/decisions/` the reasoning behind them.
 
 **To play**, download the Windows build from [Releases](https://github.com/davidrios/wow-vr/releases) and read [docs/playing.md](docs/playing.md). The rest of this page is for building it yourself.
 
@@ -9,6 +11,8 @@ A multiplayer world viewer for the 3.3.5a World of Warcraft client, playable in 
 - Godot 4.7.2 .NET, ideally our build of it: `git submodule update --init third_party/godot`, then `scripts/build-godot.sh`, which needs Python with SCons and a C++ toolchain (see [patches/godot](patches/godot/README.md)). Stock [Godot 4.7.2 .NET](https://godotengine.org/download/archive/4.7.2-stable/) also works, with creatures costing more.
 - .NET SDK 10.0.402 or a later 10.0.4xx patch
 - Rust 1.92 or later, with [wow-alchemy](https://github.com/davidrios/wow-alchemy) checked out next to this repo, on its `ffi-crate` branch
+- Python with SCons and a C++ compiler for the HumanoidIK3D extension (`git submodule update --init third_party/godot-cpp`). Without them, build with `-p:SkipHumanoidIk=true`, and the VR body only stands
+- Windows, Linux or macOS
 - For VR: an OpenXR runtime, such as SteamVR, and a headset
 - A 3.3.5a client (not provided)
 
@@ -31,6 +35,8 @@ Without a client set, it asks for the WoW folder first. Then the login screen op
 
 For VR, turn on your headset and OpenXR runtime, then add `--xr-mode on`.
 
+To fill the offline world, `--sample-spawns` places made-up creatures around the start, and `tools/spawn-exporter` turns AzerothCore's tables into spawn files (never commit either the tables or the files). VR players see each other only on a server running `mod-wowvr`, which [docs/vr-multiplayer-protocol.md](docs/vr-multiplayer-protocol.md) specifies.
+
 ## Inspect client files
 
 Set `WOWVR_CLIENT_PATH`, then:
@@ -51,7 +57,13 @@ Tests that need game files are skipped when `WOWVR_CLIENT_PATH` is unset.
 
 ```
 dotnet test --project src/WowVR.Formats.Tests
+dotnet test --project src/WowVR.Net.Tests
+python -m unittest discover tools/spawn-exporter
 ```
+
+The game has scripted checks that print PASS or FAIL, such as `godot --path godot -- --movement-check` and `--creature-check` offline, and `--play-check` against a server. `CLAUDE.md` lists them all.
+
+`tools/ac-probe` logs in to a server without Godot and prints what it shows: `dotnet run --project tools/ac-probe -- --host=<host> --list`.
 
 ## Releases
 

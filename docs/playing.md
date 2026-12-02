@@ -39,8 +39,11 @@ The controls are WoW's:
 | Num Lock | Run on its own |
 | Tab | The next enemy |
 | Enter or / | Chat: `/s`, `/y`, `/w Name`, and `.commands` |
-| 1 to 0, -, = | The action bar. Drag spells from the spellbook and items from your bags onto it. |
+| 1 to 0, -, = | The action bar. Drag spells from the spellbook and items from your bags onto it. A spell cast on the ground shows its circle where the cursor points, green when in range: left click casts it there, right click or Esc cancels. |
+| Shift-click | Put an item's or spell's link in chat |
+| Right-click a buff | Cancel it |
 | B, C, P | Bags, character, spellbook |
+| Shift | Go faster |
 | F | Fly (off a server) |
 | Esc | Close windows, clear the target, then the game menu (options, video settings, log out, exit) |
 
@@ -59,7 +62,11 @@ Turn on your headset and your OpenXR runtime first, then start the game with `--
 | Right A | Use the target: talk, attack, loot |
 | Right B | Chat, with the virtual keyboard |
 
-On a server, the HUD (your frames, chat and action bar) is above your left wrist: raise it to look. The wrist menu's VR alignment page calibrates your hands to your controllers and adjusts the laser.
+On a server, the HUD (your frames, chat and action bar) is above your left wrist: raise it to look. It hides when you roll the wrist clockwise. To cast a spell on the ground, its circle follows the laser: the right trigger casts it there, right B cancels.
+
+The wrist menu's VR alignment page calibrates your hands to your controllers, sets how much each hand is smoothed, and adjusts the laser and a held weapon, for controllers whose poses are off.
+
+You can drag your own and your target's frames where you want them, on desktop and in VR separately.
 
 Choose the WoW folder on the desktop first: the folder picker shows on the monitor, not in the headset.
 
